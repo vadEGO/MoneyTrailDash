@@ -3,20 +3,44 @@ import { priceHealth } from '@/lib/price-feed'
 
 export const DAILY_EVIDENCE_REVIEW_LIMIT = 20
 
-export function needsEvidenceReview(row: OpportunityAction) {
-  return row.actionability_status === 'quarantined'
-    || !row.evidence_freshness_status
-    || ['stale', 'missing'].includes(row.evidence_freshness_status)
-    || priceHealth(row) !== 'fresh'
+export const KNOWN_IDEA_STATES = new Set([
+  'ready', 'wait_for_entry', 'chasing_risk', 'holding', 'exit_trim', 'exiting', 'research', 'invalidated',
+])
+
+export function classifyIdea(row: OpportunityAction, now = Date.now()) {
+  const reasons: string[] = []
+  if (!KNOWN_IDEA_STATES.has(row.action_state?.toLowerCase())) reasons.push('Unknown lifecycle state')
+  if (row.actionability_status !== 'actionable') {
+    reasons.push(row.actionability_status === 'quarantined' ? 'Quarantined' : 'Action needs review')
+  }
+  const price = priceHealth(row, now)
+  if (price !== 'fresh' || row.price_freshness_status !== 'fresh') {
+    reasons.push(`Price ${price === 'fresh' ? row.price_freshness_status ?? 'status missing' : price}`)
+  }
+  const checks = [
+    ['Evidence', row.evidence_freshness_status, row.evidence_last_confirmed_at, row.evidence_review_due_at],
+    ['Levels', row.levels_freshness_status, row.levels_last_revalidated_at, row.levels_review_due_at],
+    ['Review', row.review_freshness_status, row.review_last_checked_at, null],
+  ] as const
+  for (const [label, status, date, due] of checks) {
+    if (status !== 'fresh') reasons.push(`${label} ${status ?? 'status missing'}`)
+    const observed = date ? Date.parse(date) : NaN
+    if (!Number.isFinite(observed) || observed > now) reasons.push(`${label} observation missing or invalid`)
+    if (due && (!Number.isFinite(Date.parse(due)) || Date.parse(due) <= now)) reasons.push(`${label} revalidation overdue or invalid`)
+  }
+  const priceDue = row.price_review_due_at
+  if (priceDue && (!Number.isFinite(Date.parse(priceDue)) || Date.parse(priceDue) <= now)) {
+    reasons.push('Price revalidation overdue or invalid')
+  }
+  return { destination: reasons.length ? 'review' as const : 'current' as const, reasons }
 }
 
-export function isCurrentIdea(row: OpportunityAction) {
-  return ['actionable', 'review_required'].includes(row.actionability_status ?? '')
-    && row.evidence_freshness_status === 'fresh'
-    && row.price_freshness_status === 'fresh'
-    && priceHealth(row) === 'fresh'
-    && row.levels_freshness_status === 'fresh'
-    && row.review_freshness_status === 'fresh'
+export function needsEvidenceReview(row: OpportunityAction, now = Date.now()) {
+  return classifyIdea(row, now).destination === 'review'
+}
+
+export function isCurrentIdea(row: OpportunityAction, now = Date.now()) {
+  return classifyIdea(row, now).destination === 'current'
 }
 
 export function evidenceReviewPriority(row: OpportunityAction) {
@@ -63,8 +87,9 @@ function compareReviews(a: OpportunityAction, b: OpportunityAction) {
 export function buildEvidenceReviewBatch(
   ideas: OpportunityAction[],
   limit = DAILY_EVIDENCE_REVIEW_LIMIT,
+  now = Date.now(),
 ) {
-  const reviewRows = ideas.filter(needsEvidenceReview)
+  const reviewRows = ideas.filter(row => needsEvidenceReview(row, now)).sort(compareReviews)
   const grouped = new Map<string, OpportunityAction[]>()
   for (const row of reviewRows) {
     const key = reviewKey(row)

@@ -71,6 +71,8 @@ export default function IdeaSymbolPage({ params }: { params: { symbol: string } 
   const [tab, setTab] = useState<'overview' | 'history'>('overview')
 
   useEffect(() => {
+    let active = true
+    setLoading(true)
     const supabase = createClient()
     async function load() {
       const [ideaRes, levelsRes, candlesRes] = await Promise.all([
@@ -89,15 +91,17 @@ export default function IdeaSymbolPage({ params }: { params: { symbol: string } 
           .select('*')
           .eq('symbol', symbol)
           .eq('interval', '1d')
-          .order('ts', { ascending: true })
+          .order('ts', { ascending: false })
           .limit(90),
       ])
+      if (!active) return
       setIdea((ideaRes.data as unknown as TradeIdeaDetail) ?? null)
       setLevels((levelsRes.data as unknown as ChartOverlayLevel[]) ?? [])
-      setCandles((candlesRes.data as unknown as MarketCandle[]) ?? [])
+      setCandles([...((candlesRes.data as unknown as MarketCandle[]) ?? [])].reverse())
       setLoading(false)
     }
-    load()
+    void load().catch(() => { if (active) { setIdea(null); setLevels([]); setCandles([]); setLoading(false) } })
+    return () => { active = false }
   }, [symbol])
 
   if (loading) {

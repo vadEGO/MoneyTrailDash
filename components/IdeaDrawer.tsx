@@ -128,42 +128,27 @@ export default function IdeaDrawer({ selection, onClose, onSelectRow }: Props) {
   const idea  = selection?.row ?? null
   const group = selection?.group ?? null
 
-  // Load chart data when an idea is selected
+  // Use this setup's own levels; symbol-wide overlays may belong to another thesis.
   useEffect(() => {
-    if (!idea) { setLevels([]); setCandles([]); return }
-    const sym = idea.normalized_symbol ?? idea.symbol
-    if (!sym) return
-
+    let active = true
+    setLevels(idea ? buildLevelsFromIdea(idea) : [])
+    setCandles([])
+    const sym = idea?.normalized_symbol ?? idea?.symbol
+    if (!sym) { setLoading(false); return }
     setLoading(true)
     const supabase = createClient()
-    Promise.all([
-      supabase
-        .from('public_symbol_chart_overlays' as 'dashboard_snapshots')
-        .select('*')
-        .eq('symbol', sym),
-      supabase
-        .from('market_candles')
-        .select('*')
-        .eq('symbol', sym)
-        .eq('interval', '1d')
-        .order('ts', { ascending: true })
-        .limit(90),
-    ]).then(([lvlRes, candleRes]) => {
-      // Also synthesise levels from the idea's own price fields
-      // so the chart works even without explicit trade_idea_levels rows.
-      const fromDb = (lvlRes.data as unknown as ChartOverlayLevel[]) ?? []
-      const fromIdea = buildLevelsFromIdea(idea)
-      // Merge: DB levels take precedence; fill gaps from idea fields
-      const dbTypes = new Set(fromDb.map(l => l.level_type))
-      const merged = [
-        ...fromDb,
-        ...fromIdea.filter(l => !dbTypes.has(l.level_type)),
-      ]
-      setLevels(merged)
-      setCandles((candleRes.data as unknown as MarketCandle[]) ?? [])
-      setLoading(false)
-    })
-  }, [idea?.id])
+    void (async () => {
+      try {
+        const result = await supabase.from('market_candles').select('*')
+          .eq('symbol', sym).eq('interval', '1d')
+          .order('ts', { ascending: false }).limit(90)
+        if (active && !result.error) setCandles([...(result.data ?? [])].reverse())
+      } finally {
+        if (active) setLoading(false)
+      }
+    })().catch(() => { /* no chart data on transport failure */ })
+    return () => { active = false }
+  }, [idea])
 
   // Close on backdrop click
   const handleBackdrop = (e: React.MouseEvent) => {

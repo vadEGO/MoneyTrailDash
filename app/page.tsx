@@ -54,7 +54,7 @@ export default async function FunnelPage() {
       />
 
       <PipelineStatus sections={sections} />
-      <MacroHeatGauge regime={regime} portfolioActions={portfolioActions} />
+      <MacroHeatGauge regime={regime} portfolioActions={portfolioActions} portfolioSection={sections.portfolio} />
       <CatalystRiskHorizon events={catalysts} />
 
       <FunnelBoard ideas={ideas} composite={composite} />

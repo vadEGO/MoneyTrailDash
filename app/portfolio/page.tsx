@@ -1,6 +1,7 @@
 import PageHeader from '@/components/ui/PageHeader'
 import Card from '@/components/ui/Card'
 import StatusChip from '@/components/ui/StatusChip'
+import { portfolioHeatVerdict, proposalIsCurrent } from '@/lib/portfolio-guidance'
 import FreshnessChip from '@/components/FreshnessChip'
 import { getThesisAllocation, getPortfolioProposal, getSectionStatus } from '@/lib/openclaw'
 import { buildExposureGraph, type ExposureRisk, type ThesisExposure } from '@/lib/portfolio-exposure'
@@ -8,7 +9,8 @@ import type { PortfolioProposalRow, ThesisAllocationRow } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
 
-const RISK_COPY: Record<ExposureRisk, { label: string; variant: 'red' | 'amber' | 'green' | 'blue'; note: string }> = {
+const RISK_COPY: Record<ExposureRisk, { label: string; variant: 'red' | 'amber' | 'green' | 'blue' | 'grey'; note: string }> = {
+  unknown: { label: 'Unknown', variant: 'grey', note: 'Allocation data is incomplete. No capacity assessment.' },
   over_max: {
     label: 'Over hard max',
     variant: 'red',
@@ -50,7 +52,8 @@ export default async function PortfolioPage() {
   const updated = portfolio?.last_ok_at ?? allocation[0]?.updated_at ?? proposal[0]?.proposed_at ?? null
 
   // Split proposal by what the engine is actually telling you to do.
-  const actionable = proposal.filter(r => r.action === 'enter_starter' || r.action === 'add')
+  const actionable = proposal.filter(r => proposalIsCurrent(r.proposed_at, portfolio) && (r.action === 'enter_starter' || r.action === 'add'))
+  const hasCurrentProposal = proposal.some(r => proposalIsCurrent(r.proposed_at, portfolio))
   const holds = proposal.filter(r => r.action === 'hold')
   const blocked = proposal.filter(r => r.action === 'blocked')
   const exposures = buildExposureGraph(allocation, proposal)
@@ -69,7 +72,7 @@ export default async function PortfolioPage() {
         }
       />
 
-      <HeatBanner heat={heat} />
+      <HeatBanner heat={heat} current={proposalIsCurrent(heat?.proposed_at, portfolio)} />
 
       {overMax.length > 0 && (
         <div className="border border-status-red bg-red-50 px-4 py-3">
@@ -116,6 +119,8 @@ export default async function PortfolioPage() {
         >
           {proposal.length === 0 ? (
             <Empty msg="No proposal synced yet." />
+          ) : !hasCurrentProposal ? (
+            <Empty msg="Proposal data is stale or unverified. New action guidance is withheld." />
           ) : actionable.length === 0 ? (
             <div className="px-4 py-6 text-sm text-ink-3">
               <div className="font-semibold text-ink mb-1">Nothing to add right now.</div>
@@ -145,10 +150,10 @@ export default async function PortfolioPage() {
 
 function ExposureRow({ exposure }: { exposure: ThesisExposure }) {
   const risk = RISK_COPY[exposure.risk]
-  const scale = Math.max(exposure.maxPct, exposure.currentPct, exposure.targetPct, 0.01)
-  const currentWidth = Math.min(100, (exposure.currentPct / scale) * 100)
-  const targetLeft = Math.min(100, (exposure.targetPct / scale) * 100)
-  const maxLeft = Math.min(100, (exposure.maxPct / scale) * 100)
+  const scale = Math.max(exposure.maxPct ?? 0, exposure.currentPct ?? 0, exposure.targetPct ?? 0, 0.01)
+  const currentWidth = Math.min(100, ((exposure.currentPct ?? 0) / scale) * 100)
+  const targetLeft = Math.min(100, ((exposure.targetPct ?? 0) / scale) * 100)
+  const maxLeft = Math.min(100, ((exposure.maxPct ?? 0) / scale) * 100)
 
   return (
     <div className="grid grid-cols-1 gap-4 px-4 py-4 lg:grid-cols-[160px_minmax(260px,1fr)_minmax(220px,0.8fr)] lg:items-center">
@@ -162,7 +167,7 @@ function ExposureRow({ exposure }: { exposure: ThesisExposure }) {
           <span>{formatPct(exposure.currentPct)} current</span>
           <span>{formatPct(exposure.targetPct)} target · {formatPct(exposure.maxPct)} max</span>
         </div>
-        <div
+        {exposure.risk !== 'unknown' && <div
           className="relative h-3 overflow-hidden rounded-sm bg-surface-dim"
           role="img"
           aria-label={`${exposure.displayName}: ${formatPct(exposure.currentPct)} current, ${formatPct(exposure.targetPct)} target, ${formatPct(exposure.maxPct)} maximum`}
@@ -173,7 +178,7 @@ function ExposureRow({ exposure }: { exposure: ThesisExposure }) {
           />
           <div className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: `${targetLeft}%` }} title="Target" />
           <div className="absolute inset-y-0 w-0.5 bg-status-red" style={{ left: `${maxLeft}%` }} title="Hard maximum" />
-        </div>
+        </div>}
         <p className="mt-1.5 text-2xs text-ink-3">{risk.note}</p>
       </div>
 
@@ -202,27 +207,22 @@ function SymbolList({ label, symbols, empty }: { label: string; symbols: string[
   )
 }
 
-function formatPct(value: number): string {
+function formatPct(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return 'Unknown'
   return `${(value * 100).toFixed(1)}%`
 }
 
 // ── Heat banner — risk capacity + what it permits ─────────────────────────────
 
-function HeatBanner({ heat }: { heat?: PortfolioProposalRow }) {
-  const score = heat?.heat_score ?? null
-  const level = heat?.heat_level ?? null
-  const verdict =
-    score == null ? { text: 'No heat data', permits: 'Run build_portfolio.py to gauge risk capacity.', variant: 'grey' as const } :
-    score >= 80 ? { text: `Heat ${Math.round(score)} — hot`, permits: 'Research / trim / hedge only — no new risk.', variant: 'red' as const } :
-    score >= 50 ? { text: `Heat ${Math.round(score)} — warm`, permits: 'Selective adds — size down, favour ready setups.', variant: 'amber' as const } :
-    { text: `Heat ${Math.round(score)} — cool`, permits: 'Room to add — deploy into ready setups.', variant: 'green' as const }
+function HeatBanner({ heat, current }: { heat?: PortfolioProposalRow; current: boolean }) {
+  const verdict = portfolioHeatVerdict(heat?.heat_score ?? null, current)
 
   return (
     <Card>
       <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <span className="text-2xs font-semibold uppercase tracking-widest text-ink-3">Risk capacity</span>
-          <StatusChip label={verdict.text} variant={verdict.variant} />
+          <StatusChip label={verdict.label} variant={verdict.variant} />
         </div>
         <span className="text-xs text-ink-3">{verdict.permits}</span>
       </div>
@@ -233,9 +233,12 @@ function HeatBanner({ heat }: { heat?: PortfolioProposalRow }) {
 // ── Allocation row — current vs target bar ────────────────────────────────────
 
 function AllocationRow({ row }: { row: ThesisAllocationRow }) {
-  const cur = (row.current_pct ?? 0) * 100
-  const tgt = (row.target_pct ?? 0) * 100
-  const max = (row.max_pct ?? 1) * 100
+  if (row.current_pct == null || row.target_pct == null || row.max_pct == null) {
+    return <div className="flex justify-between gap-2 px-4 py-3"><span>{row.display_name ?? row.thesis}</span><span className="text-2xs text-ink-3">Allocation unknown</span></div>
+  }
+  const cur = row.current_pct * 100
+  const tgt = row.target_pct * 100
+  const max = row.max_pct * 100
   // Over target → amber; near/over max → red; under target → blue (room to add).
   const over = cur > max - 0.01 ? 'bg-status-red' : cur > tgt ? 'bg-status-amber' : 'bg-status-blue'
   const gap = cur - tgt

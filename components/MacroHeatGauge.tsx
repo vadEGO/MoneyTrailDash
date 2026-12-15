@@ -1,5 +1,6 @@
 import StatusChip from '@/components/ui/StatusChip'
-import type { MacroRegimeData, PortfolioActionRow } from '@/lib/types'
+import { portfolioHeatVerdict, proposalIsCurrent } from '@/lib/portfolio-guidance'
+import type { MacroRegimeData, PortfolioActionRow, SectionStatus } from '@/lib/types'
 
 // MacroHeatGauge — the single gating context strip that sits atop the Funnel.
 // It answers one question before the user looks at any idea: "is now a moment
@@ -19,28 +20,21 @@ const PHASE_LABELS: Record<string, string> = {
   rec: 'Recovery', exp: 'Expansion', slo: 'Slowdown', con: 'Contraction',
 }
 
-// Translate a heat score into the permission it grants. This is the whole point
-// of the gauge: it tells the group what the engine will and won't sanction now.
-function heatVerdict(score: number | null): { label: string; permits: string; variant: 'green' | 'amber' | 'red' | 'grey' } {
-  if (score == null) return { label: 'No heat data', permits: 'Run build_portfolio to gauge risk capacity', variant: 'grey' }
-  if (score >= 80) return { label: `Heat ${Math.round(score)} — hot`, permits: 'Research / trim / hedge only — no new risk', variant: 'red' }
-  if (score >= 50) return { label: `Heat ${Math.round(score)} — warm`, permits: 'Selective adds — size down, favour ready setups', variant: 'amber' }
-  return { label: `Heat ${Math.round(score)} — cool`, permits: 'Room to add — deploy into ready setups', variant: 'green' }
-}
-
 export default function MacroHeatGauge({
   regime,
   portfolioActions,
+  portfolioSection,
 }: {
   regime: MacroRegimeData | null
   portfolioActions: PortfolioActionRow[]
+  portfolioSection?: SectionStatus
 }) {
   const season = regime?.active_season ?? null
   const seasonMeta = season ? SEASON_META[season] : null
   const phase = regime?.country_phases?.['global'] ?? regime?.active_phase ?? null
 
   const heat = portfolioActions.find(r => r.heat_score != null)
-  const verdict = heatVerdict(heat?.heat_score ?? null)
+  const verdict = portfolioHeatVerdict(heat?.heat_score ?? null, proposalIsCurrent(heat?.proposed_at, portfolioSection))
 
   return (
     <div className="bg-surface border border-border rounded mb-4">

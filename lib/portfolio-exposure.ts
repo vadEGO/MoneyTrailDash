@@ -1,13 +1,13 @@
 import type { PortfolioProposalRow, ThesisAllocationRow } from '@/lib/types'
 
-export type ExposureRisk = 'over_max' | 'over_target' | 'at_target' | 'under_target'
+export type ExposureRisk = 'over_max' | 'over_target' | 'at_target' | 'under_target' | 'unknown'
 
 export interface ThesisExposure {
   thesis: string
   displayName: string
-  currentPct: number
-  targetPct: number
-  maxPct: number
+  currentPct: number | null
+  targetPct: number | null
+  maxPct: number | null
   risk: ExposureRisk
   heldSymbols: string[]
   candidateSymbols: string[]
@@ -31,7 +31,10 @@ function uniqueSymbols(rows: PortfolioProposalRow[], actions: Set<string>): stri
   )).sort()
 }
 
-export function classifyExposure(currentPct: number, targetPct: number, maxPct: number): ExposureRisk {
+export function classifyExposure(currentPct: number | null, targetPct: number | null, maxPct: number | null): ExposureRisk {
+  if (currentPct == null || targetPct == null || maxPct == null
+      || ![currentPct, targetPct, maxPct].every(Number.isFinite)
+      || currentPct < 0 || targetPct < 0 || maxPct < targetPct) return 'unknown'
   const targetTolerance = 0.005
   if (currentPct > maxPct + Number.EPSILON) return 'over_max'
   if (currentPct > targetPct + targetTolerance) return 'over_target'
@@ -53,9 +56,9 @@ export function buildExposureGraph(
     .map(allocation => {
       const thesis = normalizeThesis(allocation.thesis)
       const rows = proposalsByThesis.get(thesis) ?? []
-      const currentPct = Number(allocation.current_pct ?? 0)
-      const targetPct = Number(allocation.target_pct ?? 0)
-      const maxPct = Number(allocation.max_pct ?? 1)
+      const currentPct = allocation.current_pct ?? null
+      const targetPct = allocation.target_pct ?? null
+      const maxPct = allocation.max_pct ?? null
       return {
         thesis,
         displayName: allocation.display_name ?? thesis.replaceAll('_', ' '),
@@ -73,7 +76,8 @@ export function buildExposureGraph(
         over_target: 2,
         at_target: 1,
         under_target: 0,
+        unknown: -1,
       }
-      return severity[right.risk] - severity[left.risk] || right.currentPct - left.currentPct
+      return severity[right.risk] - severity[left.risk] || (right.currentPct ?? -1) - (left.currentPct ?? -1)
     })
 }

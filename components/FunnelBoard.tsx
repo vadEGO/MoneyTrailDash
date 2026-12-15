@@ -16,22 +16,24 @@
  *
  * Columns: symbol · direction · COMP · MACRO · TECH · STANCE · entry status · why-now.
  *   - COMP   = total_score on the opportunity row (the blended rank)
- *   - MACRO  = macro_fit_score   (joined from public_rv_trade_composite by symbol)
- *   - TECH   = technical_score   (joined from public_rv_trade_composite by symbol)
+ *   - MACRO  = macro_fit_score   (matched to the exact composite setup ID)
+ *   - TECH   = technical_score   (matched to the exact composite setup ID)
  *   - STANCE = score-weighted balance of long against short across every view
  *
  * Row click opens the existing IdeaDrawer (chart, levels, score breakdown,
  * thesis, invalidation, sources) — no new detail UI.
  */
 
-import { Fragment, useState, useMemo } from 'react'
+import { Fragment, useState, useMemo, useEffect } from 'react'
 import type { OpportunityAction, CompositeRow } from '@/lib/types'
 import Card from '@/components/ui/Card'
 import StatusChip from '@/components/ui/StatusChip'
 import IdeaDrawer from '@/components/IdeaDrawer'
 import { formatAge } from '@/lib/fmt'
+import { buildSetupCompositeIndex, matchingSetupComposite } from '@/lib/setup-composite'
 import {
   buildEvidenceReviewBatch,
+  classifyIdea,
   evidenceReviewPriority,
   isCurrentIdea,
   needsEvidenceReview,
@@ -45,7 +47,6 @@ import {
 import {
   fmtPriceAge,
   hasNoPlan,
-  priceAgeDays,
   priceHealth,
   priceIssueLabel,
   summarisePriceFeed,
@@ -62,6 +63,7 @@ const STATE_ORDER: Array<{ key: string; label: string; blurb: string }> = [
   { key: 'exit_trim',      label: 'Exit / Trim',  blurb: 'Take profit or reduce risk' },
   { key: 'exiting',        label: 'Exiting',      blurb: 'Closing the position' },
   { key: 'research',       label: 'Research',     blurb: 'Building conviction' },
+  { key: 'uncategorized', label: 'Uncategorized', blurb: 'Unrecognized setup state; review the source' },
   { key: 'invalidated',    label: 'Invalidated',  blurb: 'Thesis broke — stand aside' },
 ]
 
@@ -80,26 +82,25 @@ export default function FunnelBoard({
   composite: CompositeRow[]
 }) {
   const [selected, setSelected] = useState<DrawerSelection | null>(null)
-  const [evidenceReviewMode, setEvidenceReviewMode] = useState<'current' | 'daily' | 'review'>('current')
+  const [evidenceReviewMode, setEvidenceReviewMode] = useState<'current' | 'daily' | 'review'>(() => ideas.some(row => isCurrentIdea(row)) ? 'current' : 'review')
   const [groupMode, setGroupMode] = useState<'ticker' | 'rows'>('ticker')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
-  // Join macro/tech by symbol. The opportunity row carries the blended COMP
-  // (total_score); the per-factor breakdown lives in the composite view, keyed by
-  // normalized symbol.
-  const compBySymbol = useMemo(() => {
-    const m = new Map<string, CompositeRow>()
-    for (const c of composite) if (c.symbol) m.set(c.symbol.toUpperCase(), c)
-    return m
-  }, [composite])
-
-  const evidenceReviews = useMemo(() => buildEvidenceReviewBatch(ideas), [ideas])
-  const currentIdeas = useMemo(() => ideas.filter(isCurrentIdea), [ideas])
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const tick = () => setNow(Date.now())
+    const timer = window.setInterval(tick, 30_000)
+    window.addEventListener('focus', tick)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', tick) }
+  }, [])
+  const compBySetup = useMemo(() => buildSetupCompositeIndex(composite), [composite])
+  const evidenceReviews = useMemo(() => buildEvidenceReviewBatch(ideas, undefined, now), [ideas, now])
+  const currentIdeas = useMemo(() => ideas.filter(row => isCurrentIdea(row, now)), [ideas, now])
 
   const visibleIdeas = evidenceReviewMode === 'daily'
     ? evidenceReviews.dailyBatch
     : evidenceReviewMode === 'review'
-      ? evidenceReviews.uniqueReviews
+      ? evidenceReviews.reviewRows
       : currentIdeas
 
   // Grouped over every row, not just the visible ones, so the drawer can always
@@ -119,7 +120,7 @@ export default function FunnelBoard({
 
   // Summarised across every idea, not just the visible ones — a class the exporter
   // has stopped writing is worth surfacing even while a filter is applied.
-  const priceFeed = useMemo(() => summarisePriceFeed(ideas), [ideas])
+  const priceFeed = useMemo(() => summarisePriceFeed(ideas, now), [ideas, now])
 
   const missingSentence = useMemo(() => {
     const { missing, unactionable } = priceFeed
@@ -136,7 +137,8 @@ export default function FunnelBoard({
   const byState = useMemo(() => {
     const m = new Map<string, TickerGroup[]>()
     const push = (state: string | null | undefined, group: TickerGroup) => {
-      const key = (state ?? 'research').toLowerCase()
+      const normalized = state?.toLowerCase()
+      const key = STATE_ORDER.some(s => s.key === normalized) ? normalized! : 'uncategorized'
       if (!m.has(key)) m.set(key, [])
       m.get(key)!.push(group)
     }
@@ -169,6 +171,9 @@ export default function FunnelBoard({
   const select = (group: TickerGroup, row: OpportunityAction) => {
     setSelected({ group: groupBySymbol.get(group.symbol) ?? group, row })
   }
+
+  const liveSelected = selected && ideas.find(row => row.id === selected.row.id)
+  const selection = liveSelected && selected ? { row: liveSelected, group: groupBySymbol.get(tickerOf(liveSelected)) ?? selected.group } : null
 
   if (ideas.length === 0) {
     return (
@@ -208,7 +213,7 @@ export default function FunnelBoard({
                 TODAY&apos;S {evidenceReviews.dailyBatch.length}
               </button>
               <button type="button" onClick={() => setEvidenceReviewMode('review')} className="text-2xs font-semibold text-status-amber">
-                REVIEW {evidenceReviews.uniqueReviews.length} →
+                REVIEW {evidenceReviews.reviewRows.length} →
               </button>
             </div>
           </div>
@@ -308,7 +313,7 @@ export default function FunnelBoard({
                 <GroupRows
                   key={group.key}
                   group={group}
-                  compBySymbol={compBySymbol}
+                  compBySetup={compBySetup}
                   selectedId={selected?.row.id ?? null}
                   onSelect={select}
                   expanded={expanded}
@@ -321,7 +326,7 @@ export default function FunnelBoard({
         </div>}
       </Card>
 
-      <IdeaDrawer selection={selected} onClose={() => setSelected(null)} onSelectRow={select} />
+      <IdeaDrawer selection={selection} onClose={() => setSelected(null)} onSelectRow={select} />
     </>
   )
 }
@@ -350,7 +355,7 @@ function singleRowGroup(row: OpportunityAction, full?: TickerGroup): TickerGroup
 
 function GroupRows({
   group,
-  compBySymbol,
+  compBySetup,
   selectedId,
   onSelect,
   expanded,
@@ -358,7 +363,7 @@ function GroupRows({
   showSiblings,
 }: {
   group: { key: string; label: string; blurb: string; rows: TickerGroup[] }
-  compBySymbol: Map<string, CompositeRow>
+  compBySetup: Map<string, CompositeRow | null>
   selectedId: string | null
   onSelect: (group: TickerGroup, row: OpportunityAction) => void
   expanded: Set<string>
@@ -377,7 +382,7 @@ function GroupRows({
       </tr>
       {group.rows.map(ticker => {
         const row = ticker.primary
-        const comp = compBySymbol.get(ticker.symbol)
+        const comp = matchingSetupComposite(row, compBySetup)
         const isSelected = selectedId === row.id
         const hasSiblings = showSiblings && ticker.setupCount > 1
         const isExpanded = expanded.has(ticker.symbol)
@@ -448,7 +453,7 @@ function GroupRows({
               {/* COMP — blended rank (lives on the opportunity row) */}
               <td className="px-4 py-3"><ScoreCell value={row.total_score} bold /></td>
               {/* MACRO / TECH — from composite view */}
-              <td className="px-4 py-3"><ScoreCell value={comp?.macro_fit_score ?? null} /></td>
+              <td className="px-4 py-3">{comp ? <ScoreCell value={comp.macro_fit_score} /> : <span className="text-2xs text-ink-3" title="No unambiguous composite for this setup">Unmatched</span>}</td>
               <td className="px-4 py-3"><ScoreCell value={comp?.technical_score ?? null} /></td>
               {/* STANCE — score-weighted balance across every view on the ticker */}
               <td className="px-4 py-3"><StanceCell ticker={ticker} /></td>
@@ -587,18 +592,10 @@ function ScoreCell({ value, bold = false }: { value: number | null; bold?: boole
 }
 
 function EvidenceBadge({ row }: { row: OpportunityAction }) {
-  const missing = !row.evidence_freshness_status || row.evidence_freshness_status === 'missing'
-  const label = missing
-    ? 'NO EVIDENCE DATE'
-    : row.evidence_freshness_status === 'stale'
-      ? `STALE ${row.evidence_age_days ?? '?'}D`
-      : priceHealth(row) !== 'fresh'
-        ? `PRICE ${priceHealth(row).toUpperCase()}`
-        : row.levels_freshness_status !== 'fresh'
-          ? `LEVELS ${(row.levels_freshness_status ?? 'missing').toUpperCase()}`
-          : `REVIEW ${(row.review_freshness_status ?? 'missing').toUpperCase()}`
+  const reasons = classifyIdea(row).reasons
+  const label = reasons[0] ?? 'REVIEW'
   return (
-    <span className="rounded-sm border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-2xs font-semibold text-status-amber">
+    <span className="rounded-sm border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-2xs font-semibold text-status-amber" title={reasons.join('; ')}>
       {label}
     </span>
   )
@@ -622,8 +619,7 @@ function EvidencePriority({ row }: { row: OpportunityAction }) {
 //
 // A missing price is called out rather than shown as an em-dash: it means the
 // exporter never resolved a quote, so there is no entry, stop or target either.
-// A stale price still yields a verdict, but one computed from an old quote, so it
-// loses the confident colour and carries its age.
+// Only a setup that passes the shared freshness gate receives an entry verdict.
 function EntryStatus({ row }: { row: OpportunityAction }) {
   const health = priceHealth(row)
 
@@ -665,19 +661,9 @@ function EntryStatus({ row }: { row: OpportunityAction }) {
     return <span className="text-2xs text-ink-3">—</span>
   }
 
-  if (health === 'stale' || health === 'aging') {
-    const age = fmtPriceAge(priceAgeDays(row))
-    return (
-      <span
-        className="flex items-center gap-1"
-        title={`Computed from a ${health} price observed ${age} ago — treat this verdict as unreliable.`}
-      >
-        <span className="text-2xs text-ink-3">{label}</span>
-        <span className="rounded-sm border border-amber-200 bg-amber-50 px-1 text-2xs font-semibold text-status-amber">
-          {health.toUpperCase()} · {age}
-        </span>
-      </span>
-    )
+  const review = classifyIdea(row)
+  if (review.destination === 'review') {
+    return <span className="text-2xs font-semibold text-status-amber" title={review.reasons.join('; ')}>REVIEW FIRST</span>
   }
 
   return <span className={`text-2xs ${tone}`}>{label}</span>

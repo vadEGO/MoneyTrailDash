@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { buildEvidenceReviewBatch, evidenceReviewPriority, isCurrentIdea } from '../lib/evidence-review'
+import { buildEvidenceReviewBatch, classifyIdea, evidenceReviewPriority, isCurrentIdea } from '../lib/evidence-review'
 import type { OpportunityAction } from '../lib/types'
 
 function idea(overrides: Partial<OpportunityAction>): OpportunityAction {
@@ -10,6 +10,9 @@ function idea(overrides: Partial<OpportunityAction>): OpportunityAction {
     current_price: 100,
     price_as_of: new Date(Date.now() - 3600000).toISOString(),
     action_state: 'ready',
+    evidence_last_confirmed_at: new Date(Date.now() - 3600000).toISOString(),
+    levels_last_revalidated_at: new Date(Date.now() - 3600000).toISOString(),
+    review_last_checked_at: new Date(Date.now() - 3600000).toISOString(),
     lifecycle: 'active_review',
     title: 'Research idea',
     source: 'realvision',
@@ -35,7 +38,7 @@ const rows = [
     price_freshness_status: 'fresh',
     levels_freshness_status: 'fresh',
     review_freshness_status: 'fresh',
-    actionability_status: 'review_required',
+    actionability_status: 'actionable',
     evidence_review_priority_score: null,
   }),
 ]
@@ -60,7 +63,7 @@ assert.equal(isCurrentIdea(idea({
   price_freshness_status: 'fresh',
   levels_freshness_status: 'fresh',
   review_freshness_status: 'fresh',
-  actionability_status: 'review_required',
+  actionability_status: 'actionable',
 })), true)
 assert.equal(isCurrentIdea(idea({
   evidence_freshness_status: 'fresh',
@@ -69,6 +72,24 @@ assert.equal(isCurrentIdea(idea({
   review_freshness_status: 'fresh',
   actionability_status: 'quarantined',
 })), false)
+
+const control = rows[3]
+const guarded = [
+  { evidence_freshness_status: 'aging' }, { levels_freshness_status: 'stale' },
+  { review_freshness_status: 'missing' }, { price_freshness_status: null },
+  { action_state: 'new_unknown' }, { actionability_status: 'review_required' },
+  { review_last_checked_at: new Date(Date.now() + 3600000).toISOString() },
+  { price_review_due_at: new Date(Date.now() - 1000).toISOString() },
+  { price_as_of: new Date(Date.now() - 169 * 3600000).toISOString() },
+] as Partial<OpportunityAction>[]
+for (const fixture of guarded) {
+  const row = { ...control, ...fixture }
+  assert.equal(classifyIdea(row).destination, 'review')
+  assert.ok(classifyIdea(row).reasons.length)
+  assert.deepEqual(buildEvidenceReviewBatch([row]).reviewRows, [row])
+}
+assert.equal(classifyIdea(control).destination, 'current')
+assert.equal(buildEvidenceReviewBatch([control]).reviewRows.length, 0)
 
 const grantMigration = readFileSync(
   resolve(
