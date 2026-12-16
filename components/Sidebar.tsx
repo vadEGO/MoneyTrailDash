@@ -4,17 +4,12 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState, useEffect } from 'react'
 
-// Five surfaces. Funnel is the single idea board; Portfolio is the build guidance
-// (heat, allocation vs plan, sized actions); Macro is the market/regime context;
-// Research is the shared reasoning pane; Health is ops telemetry. The old
-// Cockpit/Watchlist/Action/Ideas/Theses/Council/Library/Risk routes were all
-// views of these and now redirect here.
+// Keep the former trading board accessible without making it the default.
 const NAV = [
-  { href: '/',          label: 'FUNNEL',    icon: IdeasIcon },
-  { href: '/portfolio', label: 'PORTFOLIO', icon: PortfolioIcon },
-  { href: '/paper',     label: 'PAPER',     icon: PortfolioIcon },
+  { href: '/', label: 'BUY & HOLD', icon: PortfolioIcon },
   { href: '/macro',     label: 'MACRO',     icon: MacroIcon },
   { href: '/research',  label: 'RESEARCH',  icon: LibraryIcon },
+  { href: '/funnel', label: 'LEGACY IDEAS', icon: IdeasIcon },
   { href: '/health',    label: 'HEALTH',    icon: HealthIcon },
 ]
 

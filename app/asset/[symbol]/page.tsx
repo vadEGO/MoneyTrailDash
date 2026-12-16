@@ -4,5 +4,5 @@ import { redirect } from 'next/navigation'
 // the unified investment_opportunities object instead of the legacy
 // public_research / public_lilo / public_tp_layers tables.
 export default function AssetPage() {
-  redirect('/')
+  redirect('/funnel')
 }
