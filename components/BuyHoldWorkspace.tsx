@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { scenarioReturn, consolidateResearchLists } from '@/lib/buy-hold'
 import AllocationWorkspace from '@/components/AllocationWorkspace'
 
@@ -18,7 +18,7 @@ const fields: [keyof typeof base,string,string?][] = [
 const input = 'w-full border border-border rounded-sm px-3 py-2 bg-surface text-ink'
 const panel = 'rounded-lg border border-border bg-surface p-5'
 
-export default function BuyHoldWorkspace() {
+export default function BuyHoldWorkspace({ marketReference }: { marketReference?: ReactNode }) {
   const [rows,setRows] = useState([{...base},{...base}])
   const [sources,setSources] = useState(['','',''])
   const universe = consolidateResearchLists(sources)
@@ -52,6 +52,8 @@ export default function BuyHoldWorkspace() {
         </ul>
       </div>}
     </section>
+
+    {marketReference}
 
     <section className={panel} aria-labelledby="entry">
       <h2 id="entry" className="text-xl font-semibold">Entry comparison</h2>
