@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState, type ReactNode } from 'react'
 import { scenarioReturn, consolidateResearchLists } from '@/lib/buy-hold'
 import { makeResearchBackup, maxResearchBackupBytes, parseResearchBackup } from '@/lib/research-backup'
+import type { MicronScenarioSeed } from '@/lib/home-market-check'
 import AllocationWorkspace from '@/components/AllocationWorkspace'
 
 const sourceNames = ['IA13','Jordi Visser','Real Vision']
@@ -19,7 +20,7 @@ const fields: [keyof typeof base,string,string?][] = [
 const input = 'w-full border border-border rounded-sm px-3 py-2 bg-surface text-ink'
 const panel = 'rounded-lg border border-border bg-surface p-5'
 
-export default function BuyHoldWorkspace({ marketReference }: { marketReference?: ReactNode }) {
+export default function BuyHoldWorkspace({ marketReference, micronSeed }: { marketReference?: ReactNode; micronSeed?: MicronScenarioSeed | null }) {
   const [rows,setRows] = useState([{...base},{...base}])
   const [sources,setSources] = useState(['','',''])
   const [backupStatus, setBackupStatus] = useState('')
@@ -51,7 +52,7 @@ export default function BuyHoldWorkspace({ marketReference }: { marketReference?
   }
 
   const universe = consolidateResearchLists(sources)
-  return <main className="max-w-6xl mx-auto p-4 sm:p-8 space-y-6">
+  return <div className="max-w-6xl mx-auto p-4 sm:p-8 space-y-6">
     <header className="space-y-2">
       <p className="text-xs font-semibold uppercase tracking-widest text-ink-3">MoneyTrail · Buy &amp; hold</p>
       <h1 className="text-3xl sm:text-4xl font-semibold text-ink">Portfolio research</h1>
@@ -104,11 +105,19 @@ export default function BuyHoldWorkspace({ marketReference }: { marketReference?
     <section className={panel} aria-labelledby="entry">
       <h2 id="entry" className="text-xl font-semibold">Entry comparison</h2>
       <p className="text-sm text-ink-3 mb-4">Compare profitable stocks with your own documented assumptions. EPS growth and the exit multiple drive the result. It excludes dividends, fees, tax and FX. No automatic rankings or buy signals.</p>
+      {micronSeed && <div className="mb-4 rounded border border-border p-3">
+        <p className="text-sm font-semibold">Micron inputs available · {micronSeed.quoteDate} · USD</p>
+        <p className="text-xs text-ink-3 mb-2">Load the quote and filing reference only. You still supply same-currency EPS, assumptions and risks.</p>
+        <div className="flex flex-wrap gap-3">
+          {rows.map((row, i) => <button key={i} type="button" disabled={Object.entries(row).some(([key,value]) => key !== 'years' && value.trim())} title="Loads only into an empty candidate" className="text-sm underline disabled:opacity-50" onClick={() => setRows(current => current.map((r,j) => i === j ? {...base, ...micronSeed} : r))}>Load into candidate {i+1}</button>)}
+        </div>
+      </div>}
       <div className="grid gap-4 lg:grid-cols-2">
       {rows.map((row,i)=>{
         const result = row.symbol.trim() && row.catalyst.trim() && row.risk.trim() ? scenarioReturn(row) : null
         return <fieldset key={i} className="border border-border rounded-md p-4 min-w-0">
           <legend className="px-1 font-semibold">Candidate {i+1}</legend>
+          <button className="text-xs underline mb-2" type="button" onClick={() => setRows(current => current.map((r,j) => i === j ? {...base} : r))}>Clear candidate {i+1}</button>
           <div className="grid gap-3 sm:grid-cols-2">
             {fields.map(([key,label,type])=><label className="block text-sm" key={key}>{label}<input className={input} type={type??'text'} step={type==='number'?'any':undefined} value={row[key]} onChange={e=>setRows(current=>current.map((r,j)=>j===i?{...r,[key]:e.target.value}:r))}/></label>)}
           </div>
@@ -119,5 +128,5 @@ export default function BuyHoldWorkspace({ marketReference }: { marketReference?
       </div>
     </section>
     <p className="text-sm text-ink-3">Historical tools: <Link className="underline" href="/funnel">Legacy ideas board</Link> · <Link className="underline" href="/portfolio">Previous portfolio view</Link></p>
-  </main>
+  </div>
 }

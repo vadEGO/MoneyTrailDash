@@ -1,9 +1,10 @@
 import BuyHoldWorkspace from '@/components/BuyHoldWorkspace'
 
-import HomeMarketCheck from '@/components/HomeMarketCheck'
+import HomeMarketCheck, { loadHomeMarketCheck } from '@/components/HomeMarketCheck'
 
 export const dynamic = 'force-dynamic'
 
-export default function HomePage() {
-  return <BuyHoldWorkspace marketReference={<HomeMarketCheck />} />
+export default async function HomePage() {
+  const market = await loadHomeMarketCheck()
+  return <BuyHoldWorkspace marketReference={<HomeMarketCheck snapshot={market} />} micronSeed={market.micronSeed} />
 }
