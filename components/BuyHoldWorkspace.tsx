@@ -2,10 +2,10 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { allocation, scenarioReturn, consolidateResearchLists } from '@/lib/buy-hold'
+import { scenarioReturn, consolidateResearchLists } from '@/lib/buy-hold'
+import AllocationWorkspace from '@/components/AllocationWorkspace'
 
 const sourceNames = ['IA13','Jordi Visser','Real Vision']
-const labels = ['Cash', 'Bitcoin', 'AI stocks']
 const base = {symbol:'', price:'', eps:'', growth:'', multiple:'', years:'5', quoteDate:'', quoteSource:'', evidence:'', catalyst:'', risk:''}
 const fields: [keyof typeof base,string,string?][] = [
   ['symbol','Ticker and listing'], ['price','Price per share','number'],
@@ -19,13 +19,9 @@ const input = 'w-full border border-border rounded-sm px-3 py-2 bg-surface text-
 const panel = 'rounded-lg border border-border bg-surface p-5'
 
 export default function BuyHoldWorkspace() {
-  const [values,setValues] = useState(['','',''])
-  const [newCash,setNewCash] = useState('')
-  const [currency,setCurrency] = useState('AUD')
   const [rows,setRows] = useState([{...base},{...base}])
   const [sources,setSources] = useState(['','',''])
   const universe = consolidateResearchLists(sources)
-  const plan = allocation(values,newCash)
   return <main className="max-w-6xl mx-auto p-4 sm:p-8 space-y-6">
     <header className="space-y-2">
       <p className="text-xs font-semibold uppercase tracking-widest text-ink-3">MoneyTrail · Buy &amp; hold</p>
@@ -33,21 +29,7 @@ export default function BuyHoldWorkspace() {
       <p className="text-sm text-ink-3">Check your allocation first. Then compare what today’s price asks you to believe about a business.</p>
     </header>
 
-    <section className={panel} aria-labelledby="allocation">
-      <h2 id="allocation" className="text-xl font-semibold">Allocation check</h2>
-      <p className="text-sm text-ink-3 mb-4">Target: one third each. Enter current market values in the same currency, before adding any new cash. Use 0 for an empty bucket. Inputs are not saved or sent.</p>
-      <label className="text-sm">Currency <select className="border border-border rounded px-2 py-1" value={currency} onChange={e=>setCurrency(e.target.value)}><option>AUD</option><option>USD</option><option>GBP</option><option>EUR</option></select></label>
-      <div className="grid gap-4 sm:grid-cols-3 my-4">
-        {labels.map((label,i)=><div className="border border-border rounded-md p-3 space-y-2" key={label}>
-          <label className="block text-sm font-semibold">{label} · ⅓ target
-            <input className={input} type="number" min="0" step="any" inputMode="decimal" value={values[i]} onChange={e=>setValues(v=>v.map((x,j)=>i===j?e.target.value:x))}/>
-          </label>
-          {plan && <p className="text-sm">{(100*plan[i].share).toFixed(1)}% after adding cash<br/><span className="text-ink-3">{new Intl.NumberFormat('en-AU',{style:'currency',currency}).format(Math.abs(plan[i].gap))} {plan[i].gap>=0?'below':'above'} target</span></p>}
-        </div>)}
-      </div>
-      <label className="block max-w-xs text-sm">New cash to add (optional)<input className={input} type="number" min="0" step="any" value={newCash} onChange={e=>setNewCash(e.target.value)}/></label>
-      <p aria-live="polite" className="text-xs text-ink-3 mt-2">{plan?'Gaps show allocation, not suggested trades.':'Enter all three bucket values to see the allocation gaps.'}</p>
-    </section>
+    <AllocationWorkspace />
 
     <section className={panel} aria-labelledby="coverage">
       <h2 id="coverage" className="text-xl font-semibold mb-3">Source portfolios</h2>

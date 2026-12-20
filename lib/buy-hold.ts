@@ -45,3 +45,31 @@ export function consolidateResearchLists(lists: string[]) {
   })
   return Array.from(symbols, ([key,sources]) => ({ key,sources })).sort((a,b)=>a.key.localeCompare(b.key))
 }
+
+export const allocationCurrencies = ['AUD', 'USD', 'GBP', 'EUR'] as const
+export type AllocationCurrency = typeof allocationCurrencies[number]
+export type AllocationBaseline = {
+  version: 1
+  currency: AllocationCurrency
+  asOf: string
+  values: [string, string, string]
+}
+
+export function localCalendarDate(date: Date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((part, i) => String(part).padStart(i === 0 ? 4 : 2, '0')).join('-')
+}
+
+export function parseAllocationBaseline(input: unknown, today = localCalendarDate(new Date())): AllocationBaseline | null {
+  if (!input || typeof input !== 'object') return null
+  const { version, asOf, currency, values } = input as Partial<AllocationBaseline>
+  if (version !== 1 || typeof currency !== 'string' ||
+      !allocationCurrencies.includes(currency) || typeof asOf !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(asOf) || asOf > today) return null
+  const date = new Date(asOf)
+  if (!Number.isFinite(+date) || date.toISOString().slice(0, 10) !== asOf) return null
+  if (!Array.isArray(values) || values.length !== 3 ||
+      values.some(v => typeof v !== 'string' || v.length > 24 || !/^\d+(?:\.\d{1,2})?$/.test(v)) ||
+      !allocation(values, '')) return null
+  return { version: 1, asOf, currency, values }
+}
