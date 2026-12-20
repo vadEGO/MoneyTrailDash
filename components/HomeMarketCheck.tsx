@@ -1,3 +1,4 @@
+import { createClient } from '@/lib/supabase-server'
 import Sparkline from '@/components/Sparkline'
 import { completedMarketCloses, expectedPreviousClose, type MarketKey } from '@/lib/home-market-check'
 
@@ -6,17 +7,11 @@ const feeds = [
   {key:'MU', title:'Micron', source:'yahoo:MU', label:'Yahoo Finance · Nasdaq regular-session close'},
 ] as const
 
-async function readRows(table:string, query: Record<string,string>): Promise<unknown[] | null> {
-  const endpoint = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-  if (!endpoint || !key) return null
+async function readRows(load: () => PromiseLike<{data: unknown;error: unknown}>): Promise<unknown[] | null> {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) return null
   try {
-    const url = new URL('/rest/v1/'+table,endpoint)
-    url.search = new URLSearchParams(query).toString()
-    const r = await fetch(url, {headers:{apikey:key}, next:{revalidate:300}, signal:AbortSignal.timeout(4500)})
-    if (!r.ok) return null
-    const rows:unknown = await r.json()
-    return Array.isArray(rows) ? rows : null
+    const {data,error} = await load()
+    return !error && Array.isArray(data) ? data : null
   } catch {
     return null
   }
@@ -24,8 +19,12 @@ async function readRows(table:string, query: Record<string,string>): Promise<unk
 
 export default async function HomeMarketCheck() {
   const [btc,mu,macro] = await Promise.all([
-    ...feeds.map(f=>readRows('market_candles',{symbol:'eq.'+f.key,source:'eq.'+f.source,interval:'eq.1d',select:'ts,close,source',order:'ts.desc',limit:'30'})),
-    readRows('public_macro_data_latest',{series_id:'eq.BC_10YEAR',select:'observation_date,value',order:'observation_date.desc',limit:'1'}),
+    ...feeds.map(f=>readRows(()=>createClient().from('market_candles').select('ts,close,source')
+      .eq('symbol',f.key).eq('source',f.source).eq('interval','1d')
+      .order('ts',{ascending:false}).limit(30).abortSignal(AbortSignal.timeout(4500)))),
+    readRows(()=>createClient().from('public_macro_data_latest').select('observation_date,value')
+      .eq('series_id','BC_10YEAR').order('observation_date',{ascending:false})
+      .limit(1).abortSignal(AbortSignal.timeout(4500))),
   ])
   const now = new Date()
   const series = [btc,mu]
