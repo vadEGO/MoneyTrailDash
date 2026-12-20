@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useState, type ReactNode } from 'react'
 import { scenarioReturn, consolidateResearchLists } from '@/lib/buy-hold'
+import { makeResearchBackup, maxResearchBackupBytes, parseResearchBackup } from '@/lib/research-backup'
 import AllocationWorkspace from '@/components/AllocationWorkspace'
 
 const sourceNames = ['IA13','Jordi Visser','Real Vision']
@@ -21,6 +22,34 @@ const panel = 'rounded-lg border border-border bg-surface p-5'
 export default function BuyHoldWorkspace({ marketReference }: { marketReference?: ReactNode }) {
   const [rows,setRows] = useState([{...base},{...base}])
   const [sources,setSources] = useState(['','',''])
+  const [backupStatus, setBackupStatus] = useState('')
+  const [pendingRestore, setPendingRestore] = useState<string[] | null>(null)
+  function downloadSourceLists() {
+    try {
+      const payload = makeResearchBackup(sources)
+      const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'}))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'moneytrail-private-research-lists.json'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setBackupStatus('Download requested. Keep the JSON private.')
+    } catch {
+      setBackupStatus('Not saved. Each entry must be a verified VENUE:INSTRUMENT identifier. Remove bare tickers, notes, or oversized lists.')
+    }
+  }
+  async function previewSourceRestore(file: File) {
+    setPendingRestore(null)
+    if (file.size > maxResearchBackupBytes) { setBackupStatus('Backup exceeds the size limit. Current lists unchanged.'); return }
+    try {
+      const lists = parseResearchBackup(await file.text())
+      setPendingRestore(lists)
+      setBackupStatus('Backup validated. Confirm before replacing the current lists.')
+    } catch {
+      setBackupStatus('Invalid MoneyTrail source-list backup. Current lists unchanged.')
+    }
+  }
+
   const universe = consolidateResearchLists(sources)
   return <main className="max-w-6xl mx-auto p-4 sm:p-8 space-y-6">
     <header className="space-y-2">
@@ -42,6 +71,23 @@ export default function BuyHoldWorkspace({ marketReference }: { marketReference?
       <div className="grid gap-3 mt-3 sm:grid-cols-3">
         {sourceNames.map((source,i)=><label className="text-sm" key={source}>{source} research list<textarea className={input} maxLength={8000} value={sources[i]} onChange={e=>setSources(current=>current.map((v,j)=>i===j?e.target.value:v))}/></label>)}
       </div>
+      <div className="flex flex-wrap gap-3 items-center mt-4 text-sm">
+        <button type="button" className="underline" onClick={downloadSourceLists}>Download private source lists</button>
+        <label>Restore private source lists <input type="file" accept=".json,application/json" onChange={e=>{
+          const file=e.currentTarget.files?.[0]
+          e.currentTarget.value=''
+          if(file) void previewSourceRestore(file)
+        }}/></label>
+      </div>
+      <p className="mt-2 text-xs text-ink-3">The download contains identifiers only. This page does not upload or save the file to your account.</p>
+      {pendingRestore && <div className="mt-2 text-sm">
+        <p>{sourceNames.map((name,i)=>name+': '+(pendingRestore[i] ? pendingRestore[i].split('\n').length : 0)).join(' · ')}</p>
+        <button type="button" className="underline mr-3" onClick={()=>{
+          setSources(pendingRestore);setPendingRestore(null);setBackupStatus('Source lists restored in this tab.')
+        }}>Replace source lists</button>
+        <button type="button" className="underline" onClick={()=>{setPendingRestore(null);setBackupStatus('Restore cancelled.')}}>Cancel</button>
+      </div>}
+      {backupStatus && <p role="status" className="mt-2 text-sm">{backupStatus}</p>}
       {sources.some(v=>v.trim()) && <div className="space-y-2 mt-4">
         <p role="status" className="text-sm font-semibold">{universe.length} verified-format identifiers entered</p>
         <ul className="max-h-56 overflow-auto divide-y divide-border">

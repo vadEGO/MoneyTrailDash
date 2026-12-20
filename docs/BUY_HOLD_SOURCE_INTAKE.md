@@ -39,3 +39,10 @@ The private combined-watchlist CSV currently exposes:
 Automation should wait for an independently verified private data contract
 with source identity, as-of, evidence type, venue and exact instrument fields.
 A distinct Patreon portfolio update is not evidence of IA13 membership.
+
+## Private backup and restore
+
+Download the source lists to a private JSON file, or choose a backup, review its
+source counts, and explicitly replace the lists in this tab. There is no upload
+or account storage. Validation checks format, not venue or instrument identity.
+Unresolved entries, weights, and evidence remain in the private source ledger.
